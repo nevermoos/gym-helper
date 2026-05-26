@@ -98,6 +98,10 @@ struct TrackView: View {
     private var controlDock: some View {
         HStack(spacing: 12) {
             dockButton("切换", systemImage: "list.bullet") { showPicker = true }
+            dockButton("翻转", systemImage: "camera.rotate") { viewModel.switchCamera() }
+            dockButton("静音", systemImage: viewModel.soundEnabled ? "speaker.wave.2" : "speaker.slash") {
+                viewModel.soundEnabled.toggle()
+            }
             dockButton("−1", systemImage: "minus") { viewModel.adjustCount(-1) }
             dockButton("重置", systemImage: "arrow.counterclockwise") { viewModel.resetCounter() }
             dockButton("+1", systemImage: "plus") { viewModel.adjustCount(1) }

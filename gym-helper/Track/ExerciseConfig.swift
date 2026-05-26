@@ -42,6 +42,30 @@ struct ExerciseConfig: Codable, Identifiable, Equatable {
         return upAngle < downAngle ? .decreasing : .increasing
     }
 
+    /// 该动作的 MET（代谢当量），用于按时长估算卡路里消耗。
+    /// 参考 Compendium of Physical Activities 的常见力量训练取值。
+    var metValue: Double {
+        switch id {
+        case "squat": return 5.0
+        case "pushup": return 8.0
+        case "situp": return 6.0
+        case "bicep_curl": return 3.5
+        case "lateral_raise": return 4.0
+        case "overhead_press": return 6.0
+        case "leg_raise": return 3.0
+        case "knee_raise": return 4.0
+        case "knee_press": return 5.0
+        case "crunch": return 6.0
+        case "pullup": return 8.0
+        default: return 5.0
+        }
+    }
+
+    /// 估算卡路里（千卡）：MET × 体重(kg) × 小时数。默认体重 70kg。
+    func estimatedCalories(duration: TimeInterval, weightKg: Double = 70) -> Double {
+        metValue * weightKg * (duration / 3600.0)
+    }
+
     static let placeholder = ExerciseConfig(
         id: "",
         nameZh: "未配置",

@@ -4,6 +4,7 @@ struct StatsView: View {
     @State private var segment: StatsSegment = .today
     @State private var progress: [ExerciseProgress] = []
     @State private var workoutDays: (done: Int, goal: Int) = (0, 0)
+    @State private var recentSessions: [WorkoutSession] = []
 
     enum StatsSegment: String, CaseIterable, Identifiable {
         case today = "今日"
@@ -34,6 +35,8 @@ struct StatsView: View {
                         }
                     }
                     .padding(.horizontal)
+
+                    recentSessionsSection
                 }
                 .padding(.vertical)
             }
@@ -59,6 +62,43 @@ struct StatsView: View {
         .padding(.horizontal)
     }
 
+    private var recentSessionsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("最近训练").font(.titleMedium).foregroundStyle(Theme.textPrimary)
+            if recentSessions.isEmpty {
+                Text("暂无记录，去「训练」页开始并保存吧～")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                    .background(Theme.secondaryBackground, in: RoundedRectangle(cornerRadius: Theme.cornerRadius))
+            } else {
+                ForEach(recentSessions) { session in
+                    HStack(spacing: 12) {
+                        Image(systemName: "figure.walk")
+                            .foregroundStyle(Theme.primary)
+                            .frame(width: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(session.exerciseName).font(.headline)
+                            Text(session.start.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("\(session.reps) 次")
+                                .font(.headline).foregroundStyle(Theme.primary)
+                            Text(session.durationText)
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding()
+                    .background(Theme.secondaryBackground, in: RoundedRectangle(cornerRadius: Theme.cornerRadius))
+                }
+            }
+        }
+        .padding(.horizontal)
+    }
+
     private func reload() {
         switch segment {
         case .today: progress = StatsAggregator.todayProgress()
@@ -66,6 +106,7 @@ struct StatsView: View {
         case .month: progress = StatsAggregator.monthProgress()
         }
         workoutDays = StatsAggregator.weeklyWorkoutDays()
+        recentSessions = SessionStore.shared.recent
     }
 }
 

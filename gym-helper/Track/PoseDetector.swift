@@ -1,6 +1,6 @@
 import Vision
 
-/// 单个关节：归一化坐标（0..1，y 轴向下）与置信度。
+/// 单个关节：归一化坐标（0..1，y 轴向上，Vision 原生坐标系）与置信度。
 struct PoseJoint {
     let location: CGPoint
     let confidence: Float
@@ -13,12 +13,14 @@ let cocoJointNames: [VNHumanBodyPoseObservation.JointName] = [
     .leftHip, .rightHip, .leftKnee, .rightKnee, .leftAnkle, .rightAnkle
 ]
 
-/// 设备端姿态检测器（Vision，Neural Engine，无需打包模型）。
+/// 设备端姿态检测器（Vision，Neural Engine 加速，无需打包模型）。
+/// 是参考工程 RTMPose（onnxruntime）在 iOS 上的原生等价方案。
 struct PoseDetector {
     static let shared = PoseDetector()
     private let request = VNDetectHumanBodyPoseRequest()
 
     /// 返回 17 个关键点（按 COCO 索引），不可靠关节为 nil（置信度 < 0.5）。
+    /// 摄像头连接固定为竖屏、且不镜像采样缓冲，因此方向统一用 .up。
     func detect(_ pixelBuffer: CVPixelBuffer) -> [PoseJoint?]? {
         let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up)
         do {
