@@ -203,7 +203,7 @@ struct Chip: View {
 
 // MARK: - 分段控件（滑块胶囊）
 
-struct SegmentedControl<T: Hashable & Identifiable>: View {
+struct SegmentedControl<T: Hashable>: View {
     let items: [T]
     @Binding var selection: T
     let title: (T) -> String
@@ -211,7 +211,7 @@ struct SegmentedControl<T: Hashable & Identifiable>: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(items) { item in
+            ForEach(items, id: \.self) { item in
                 Button {
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) { selection = item }
                 } label: {

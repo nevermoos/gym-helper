@@ -7,7 +7,7 @@ struct RootTabView: View {
                 .tabItem { Label("今日", systemImage: "house.fill") }
 
             TrackView()
-                .tabItem { Label("训练", systemImage: "figure.walk") }
+                .tabItem { Label("训练", systemImage: "camera.viewfinder") }
 
             ChartsView()
                 .tabItem { Label("趋势", systemImage: "chart.bar.fill") }
