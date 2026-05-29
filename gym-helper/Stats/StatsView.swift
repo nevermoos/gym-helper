@@ -1,8 +1,15 @@
 import SwiftUI
 
 struct StatsView: View {
-    @StateObject private var viewModel = StatsViewModel()
     @State private var period: String = "今日"
+    @State private var todayProgress: [ExerciseProgress] = []
+    @State private var weekProgress: [ExerciseProgress] = []
+    @State private var weekDays: (done: Int, goal: Int) = (0, 0)
+    @State private var recentSessions: [WorkoutSession] = []
+
+    private var weekRate: Double {
+        Double(weekDays.done) / Double(max(weekDays.goal, 1))
+    }
 
     var body: some View {
         NavigationStack {
@@ -22,18 +29,25 @@ struct StatsView: View {
             .navigationTitle("统计")
             .navigationBarTitleDisplayMode(.large)
             .background(Theme.background.ignoresSafeArea())
-            .task { await viewModel.load() }
+            .onAppear { reload() }
         }
+    }
+
+    private func reload() {
+        todayProgress = StatsAggregator.todayProgress()
+        weekProgress = StatsAggregator.weekProgress()
+        weekDays = StatsAggregator.weeklyWorkoutDays()
+        recentSessions = SessionStore.shared.recent
     }
 
     private var todaySection: some View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "今日进度", icon: "target")
-                if viewModel.todayProgress.isEmpty {
+                if todayProgress.isEmpty {
                     EmptyHint(text: "今天还没有训练记录", icon: "target")
                 } else {
-                    ForEach(viewModel.todayProgress) { p in
+                    ForEach(todayProgress) { p in
                         ProgressRow(progress: p)
                     }
                 }
@@ -47,10 +61,10 @@ struct StatsView: View {
             Card {
                 VStack(alignment: .leading, spacing: 12) {
                     SectionHeader(title: "本周各动作", icon: "list.bullet")
-                    if viewModel.todayProgress.isEmpty {
+                    if weekProgress.isEmpty {
                         EmptyHint(text: "本周还没有训练记录", icon: "list.bullet")
                     } else {
-                        ForEach(viewModel.todayProgress) { p in
+                        ForEach(weekProgress) { p in
                             ProgressRow(progress: p)
                         }
                     }
@@ -64,18 +78,18 @@ struct StatsView: View {
         Card {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("本周总次数").font(.footnote).foregroundStyle(.secondary)
+                    Text("本周训练天数").font(.footnote).foregroundStyle(.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("\(viewModel.weeklyTotal)").font(.system(size: 30, weight: .bold)).foregroundStyle(Theme.primary)
-                        Text("/ \(viewModel.weeklyGoal)").font(.subhead).foregroundStyle(.secondary)
+                        Text("\(weekDays.done)").font(.system(size: 30, weight: .bold)).foregroundStyle(Theme.primary)
+                        Text("/ \(weekDays.goal)").font(.subhead).foregroundStyle(.secondary)
                     }
-                    Text("目标完成度 \(Int(min(viewModel.weekRate, 1) * 100))%")
+                    Text("目标完成度 \(Int(min(weekRate, 1) * 100))%")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Spacer()
-                ActivityRing(progress: min(viewModel.weekRate, 1),
+                ActivityRing(progress: min(weekRate, 1),
                              gradient: AppGradient.primary,
-                             center: "\(Int(min(viewModel.weekRate, 1) * 100))",
+                             center: "\(Int(min(weekRate, 1) * 100))",
                              sub: "%")
                     .frame(width: 88, height: 88)
             }
@@ -86,10 +100,10 @@ struct StatsView: View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "近期记录", icon: "clock")
-                if viewModel.recentSessions.isEmpty {
+                if recentSessions.isEmpty {
                     EmptyHint(text: "暂无记录", icon: "clock")
                 } else {
-                    ForEach(viewModel.recentSessions) { s in
+                    ForEach(recentSessions) { s in
                         SessionRow(model: s)
                     }
                 }
@@ -110,7 +124,7 @@ struct ProgressRow: View {
                         .font(.subhead).foregroundStyle(Theme.primary)
                         .frame(width: 20)
                 }
-                Text(ExerciseLibrary.shared.localizedName(for: progress.exerciseId))
+                Text(ExerciseLibrary.shared.exercise(withId: progress.exerciseId)?.localizedName ?? "动作")
                     .font(.subhead).foregroundStyle(Theme.textPrimary)
                 Spacer()
                 Text("\(progress.current)/\(progress.goal)")
@@ -123,7 +137,7 @@ struct ProgressRow: View {
 
 /// 近期记录行。
 struct SessionRow: View {
-    let model: SessionModel
+    let model: WorkoutSession
 
     var body: some View {
         HStack(spacing: 12) {
@@ -135,14 +149,13 @@ struct SessionRow: View {
                     .foregroundStyle(Theme.primary)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(ExerciseLibrary.shared.exercise(withId: model.exerciseId)?.localizedName ?? "动作")
-                    .font(.subhead).foregroundStyle(Theme.textPrimary)
-                Text(model.date, style: .date).font(.footnote).foregroundStyle(.secondary)
+                Text(model.exerciseName).font(.subhead).foregroundStyle(Theme.textPrimary)
+                Text(model.start, style: .date).font(.footnote).foregroundStyle(.secondary)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                Text("\(model.count) 次").font(.subhead).foregroundStyle(Theme.textPrimary)
-                Text("\(Int(model.calories)) 千卡").font(.footnote).foregroundStyle(.secondary)
+                Text("\(model.reps) 次").font(.subhead).foregroundStyle(Theme.textPrimary)
+                Text(model.durationText).font(.footnote).foregroundStyle(.secondary)
             }
         }
     }

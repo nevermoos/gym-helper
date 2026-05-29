@@ -56,6 +56,12 @@ final class SessionStore {
         sessions.filter { $0.exerciseId == exerciseId }
     }
 
+    /// 清除全部本地训练会话记录。
+    func clearAll() {
+        sessions = []
+        save()
+    }
+
     /// 最近 N 条会话。
     var recent: [WorkoutSession] {
         Array(sessions.prefix(20))
