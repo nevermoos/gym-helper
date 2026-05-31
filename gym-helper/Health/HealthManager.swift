@@ -1,7 +1,7 @@
 import Foundation
 import HealthKit
 
-/// HealthKit 数据层（基于 AthletlQ 改写为 async/await，并补充心率与距离类型，修复原映射缺陷）。
+/// HealthKit 数据层（async/await 实现，补充心率与距离类型，修复原映射缺陷）。
 @MainActor
 final class HealthManager: ObservableObject {
     static let shared = HealthManager()

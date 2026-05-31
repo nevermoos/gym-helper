@@ -10,6 +10,9 @@ struct GymHelperApp: App {
                 .task {
                     await healthManager.requestAuthorization()
                 }
+                .onAppear {
+                    SettingsAppearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "system")?.apply()
+                }
                 .accentColor(Theme.primary)
         }
     }

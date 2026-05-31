@@ -1,7 +1,7 @@
 import Foundation
 import CoreGraphics
 
-/// 计数引擎（移植自 Good-GYM `exercise_counters.ExerciseCounter`）。
+/// 计数引擎。
 /// 状态机 + 中位数平滑（2σ 离群剔除）+ 最小重复时长节流；腿部动作左右腿独立计数。
 struct ExerciseCounter {
     enum Direction: String { case increasing, decreasing }
@@ -31,10 +31,16 @@ struct ExerciseCounter {
         lastCountTime = 0
     }
 
+    /// 手动校正次数（供 +/- 调整按钮使用）。
+    mutating func setCount(_ value: Int) {
+        counter = value
+    }
+
     // MARK: - 主入口
 
     /// 输入 17 个关键点（按顺序），返回用于展示的平滑角度，无法计算时返回 nil。
-    mutating func count(joints: [PoseJoint?]) -> Double? {
+    /// - Parameter counting: 为 true 时累加次数；为 false 时仅更新角度与阶段显示，不计数。
+    mutating func count(joints: [PoseJoint?], counting: Bool = true) -> Double? {
         let kp = config.keypoints
         guard let leftAngle = angle(from: joints, indices: kp.left),
               let rightAngle = angle(from: joints, indices: kp.right) else {
@@ -42,7 +48,7 @@ struct ExerciseCounter {
         }
 
         if config.isLegExercise {
-            return countLeg(leftAngle: leftAngle, rightAngle: rightAngle)
+            return countLeg(leftAngle: leftAngle, rightAngle: rightAngle, counting: counting)
         }
 
         let avg = (leftAngle + rightAngle) / 2
@@ -54,18 +60,26 @@ struct ExerciseCounter {
         if direction == .decreasing {
             if smoothed > down {
                 stage = .down
-            } else if smoothed < up, stage == .down, checkTiming() {
-                stage = .up
-                counter += 1
-                lastCountTime = ProcessInfo.processInfo.systemUptime
+            } else if smoothed < up, stage == .down {
+                if counting, checkTiming() {
+                    stage = .up
+                    counter += 1
+                    lastCountTime = ProcessInfo.processInfo.systemUptime
+                } else if counting == false {
+                    stage = .up
+                }
             }
         } else {
             if smoothed > up {
                 stage = .up
-            } else if smoothed < down, stage == .up, checkTiming() {
-                stage = .down
-                counter += 1
-                lastCountTime = ProcessInfo.processInfo.systemUptime
+            } else if smoothed < down, stage == .up {
+                if counting, checkTiming() {
+                    stage = .down
+                    counter += 1
+                    lastCountTime = ProcessInfo.processInfo.systemUptime
+                } else if counting == false {
+                    stage = .down
+                }
             }
         }
         return smoothed
@@ -73,40 +87,48 @@ struct ExerciseCounter {
 
     // MARK: - 腿部动作（左右腿独立状态机）
 
-    private mutating func countLeg(leftAngle: Double, rightAngle: Double) -> Double {
+    private mutating func countLeg(leftAngle: Double, rightAngle: Double, counting: Bool) -> Double {
         let up = config.upAngle
         let down = config.downAngle
 
-        guard checkTiming() else { return (leftAngle + rightAngle) / 2 }
+        guard !(counting && !checkTiming()) else { return (leftAngle + rightAngle) / 2 }
 
         if direction == .decreasing {
             if leftAngle > down {
                 legStages[.left] = .down
             } else if leftAngle < up, legStages[.left] == .down {
-                counter += 1
-                lastCountTime = ProcessInfo.processInfo.systemUptime
+                if counting {
+                    counter += 1
+                    lastCountTime = ProcessInfo.processInfo.systemUptime
+                }
                 legStages[.left] = .up
             }
             if rightAngle > down {
                 legStages[.right] = .down
             } else if rightAngle < up, legStages[.right] == .down {
-                counter += 1
-                lastCountTime = ProcessInfo.processInfo.systemUptime
+                if counting {
+                    counter += 1
+                    lastCountTime = ProcessInfo.processInfo.systemUptime
+                }
                 legStages[.right] = .up
             }
         } else {
             if leftAngle > up {
                 legStages[.left] = .up
             } else if leftAngle < down, legStages[.left] == .up {
-                counter += 1
-                lastCountTime = ProcessInfo.processInfo.systemUptime
+                if counting {
+                    counter += 1
+                    lastCountTime = ProcessInfo.processInfo.systemUptime
+                }
                 legStages[.left] = .down
             }
             if rightAngle > up {
                 legStages[.right] = .up
             } else if rightAngle < down, legStages[.right] == .up {
-                counter += 1
-                lastCountTime = ProcessInfo.processInfo.systemUptime
+                if counting {
+                    counter += 1
+                    lastCountTime = ProcessInfo.processInfo.systemUptime
+                }
                 legStages[.right] = .down
             }
         }

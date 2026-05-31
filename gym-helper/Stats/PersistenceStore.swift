@@ -1,6 +1,6 @@
 import Foundation
 
-/// 本地 JSON 持久化（复用 Good-GYM 的「当日累加」语义，零额外依赖）。
+/// 本地 JSON 持久化（「当日累加」语义，零额外依赖）。
 final class PersistenceStore {
     static let shared = PersistenceStore()
 

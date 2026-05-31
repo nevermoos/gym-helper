@@ -2,7 +2,9 @@ import SwiftUI
 
 struct ProfileView: View {
     @AppStorage("user_nickname") private var nickname = "健身伙伴"
-    @StateObject private var goals = WeeklyGoalManager.shared
+    @AppStorage("steps_goal") private var stepsGoal = 10000
+    @AppStorage("energy_goal") private var energyGoal = 500
+    @AppStorage("exercise_goal") private var exerciseGoal = 30
 
     private var initial: String {
         let name = nickname.isEmpty ? "我" : nickname
@@ -74,9 +76,9 @@ struct ProfileView: View {
         Card {
             VStack(alignment: .leading, spacing: 14) {
                 SectionHeader(title: "我的目标", icon: "flag.fill")
-                GoalRow(icon: "figure.walk", label: "每日步数", value: "\(goals.stepsGoal)")
-                GoalRow(icon: "flame.fill", label: "活动能量", value: "\(goals.energyGoal) 千卡")
-                GoalRow(icon: "timer", label: "锻炼时长", value: "\(goals.exerciseGoal) 分钟")
+                GoalRow(icon: "figure.walk", label: "每日步数", value: "\(stepsGoal)")
+                GoalRow(icon: "flame.fill", label: "活动能量", value: "\(energyGoal) 千卡")
+                GoalRow(icon: "timer", label: "锻炼时长", value: "\(exerciseGoal) 分钟")
             }
         }
     }
