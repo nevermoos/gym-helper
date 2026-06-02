@@ -20,7 +20,12 @@ final class CameraManager: NSObject, ObservableObject {
     private let outputQueue = DispatchQueue(label: "com.gymhelper.camera.output")
 
     /// 每帧回调（在 outputQueue 后台线程执行），参数为采样缓冲区中的像素缓冲。
-    var onFrame: ((CVPixelBuffer) -> Void)?
+    private let frameLock = NSLock()
+    private var frameHandler: ((CVPixelBuffer) -> Void)?
+    var onFrame: ((CVPixelBuffer) -> Void)? {
+        get { frameLock.withLock { frameHandler } }
+        set { frameLock.withLock { frameHandler = newValue } }
+    }
 
     /// 相机权限是否已授予。
     @Published var isAuthorized = false
@@ -34,7 +39,8 @@ final class CameraManager: NSObject, ObservableObject {
     private(set) var cameraPosition: AVCaptureDevice.Position = .front
     private var currentInput: AVCaptureDeviceInput?
     /// 「应当处于运行状态」标记：用于运行时错误/打断后的自动恢复判断。
-    private var shouldRun = false
+    private var shouldRun = false // sessionQueue
+    private var wantsCapture = false // main queue
 
     override init() {
         super.init()
@@ -82,6 +88,8 @@ final class CameraManager: NSObject, ObservableObject {
     /// 尝试开启相机：未授权时先弹系统权限框，授权后再配置并运行会话。
     /// 任何权限状态下都应安全返回，并同步刷新对外暴露的状态。
     func start() {
+        wantsCapture = true
+        authorizationDenied = false
         switch Self.permissionStatus {
         case .authorized:
             isAuthorized = true
@@ -90,7 +98,7 @@ final class CameraManager: NSObject, ObservableObject {
             // 首次进入：弹系统授权框。
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 DispatchQueue.main.async {
-                    guard let self else { return }
+                    guard let self, self.wantsCapture else { return }
                     self.isAuthorized = granted
                     if granted {
                         self.bindPreviewAndRun()
@@ -109,9 +117,10 @@ final class CameraManager: NSObject, ObservableObject {
     }
 
     func stop() {
-        shouldRun = false
+        wantsCapture = false
         sessionQueue.async { [weak self] in
             guard let self else { return }
+            self.shouldRun = false
             if self.session.isRunning {
                 self.session.stopRunning()
             }
@@ -124,74 +133,59 @@ final class CameraManager: NSObject, ObservableObject {
 
     /// 切换前后摄像头：重建输入并重启会话，保留预览层。
     func switchCamera() {
-        cameraPosition = (cameraPosition == .front) ? .back : .front
-        guard shouldRun || isRunning else { return }
         sessionQueue.async { [weak self] in
-            guard let self else { return }
-            if self.session.isRunning {
-                self.session.stopRunning()
+            guard let self, self.shouldRun else { return }
+            let previous = self.cameraPosition
+            self.cameraPosition = previous == .front ? .back : .front
+            if !self.configureSession() {
+                self.cameraPosition = previous
+                _ = self.configureSession()
             }
-            self.configureSession()
-            if self.shouldRun {
-                self.session.startRunning()
-            }
-            let running = self.session.isRunning
-            DispatchQueue.main.async {
-                self.isRunning = running
-            }
+            self.startConfiguredSession()
         }
     }
 
-    // MARK: - 会话
-
-    /// 主线程绑定预览层，随后在 sessionQueue 上配置并启动会话（授权确认后调用）。
     private func bindPreviewAndRun() {
-        // 预览层的 session 必须在主线程绑定，且要在 startRunning 之前完成，
-        // 确保预览从第一帧起就有画面。两个 async 的入队顺序保证了这一先后关系。
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            if self.previewLayer.session !== self.session {
-                self.previewLayer.session = self.session
-            }
-        }
-        shouldRun = true
+        if previewLayer.session !== session { previewLayer.session = session }
         sessionQueue.async { [weak self] in
             guard let self else { return }
-            self.configureSession()
-            guard self.shouldRun else { return }
-            if !self.session.isRunning {
-                self.session.startRunning()
+            self.shouldRun = true
+            if self.currentInput == nil { _ = self.configureSession() }
+            self.startConfiguredSession()
+        }
+    }
+
+    private func startConfiguredSession() {
+        if shouldRun, currentInput != nil, !session.isRunning { session.startRunning() }
+        let running = session.isRunning
+        let isFrontCamera = cameraPosition == .front
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.wantsCapture else { return }
+            if let connection = self.previewLayer.connection {
+                if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
+                if connection.isVideoMirroringSupported {
+                    connection.automaticallyAdjustsVideoMirroring = false
+                    connection.isVideoMirrored = isFrontCamera
+                }
             }
-            let running = self.session.isRunning
-            DispatchQueue.main.async {
-                self.isRunning = running
-                self.cameraUnavailable = !running
-            }
+            self.isRunning = running
+            self.cameraUnavailable = !running
         }
     }
 
     /// 配置采集会话：设置分辨率、输入、输出与画面方向。仅在 sessionQueue 上调用。
-    private func configureSession() {
-        session.beginConfiguration()
-        session.sessionPreset = .vga640x480
-
-        if let input = currentInput {
-            session.removeInput(input)
-            currentInput = nil
-        }
-        while let output = session.outputs.first {
-            session.removeOutput(output)
-        }
-
+    private func configureSession() -> Bool {
         guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: cameraPosition),
-              let input = try? AVCaptureDeviceInput(device: device),
-              session.canAddInput(input) else {
-            session.commitConfiguration()
-            DispatchQueue.main.async { [weak self] in
-                self?.cameraUnavailable = true
-                self?.isRunning = false
-            }
-            return
+              let input = try? AVCaptureDeviceInput(device: device) else { return false }
+
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+        session.sessionPreset = .vga640x480
+        let previousInput = currentInput
+        if let previousInput { session.removeInput(previousInput) }
+        guard session.canAddInput(input) else {
+            if let previousInput { session.addInput(previousInput) }
+            return false
         }
         session.addInput(input)
         currentInput = input
@@ -199,7 +193,7 @@ final class CameraManager: NSObject, ObservableObject {
         videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
         videoOutput.alwaysDiscardsLateVideoFrames = true
         videoOutput.setSampleBufferDelegate(self, queue: outputQueue)
-        if session.canAddOutput(videoOutput) {
+        if !session.outputs.contains(videoOutput), session.canAddOutput(videoOutput) {
             session.addOutput(videoOutput)
         }
 
@@ -211,11 +205,12 @@ final class CameraManager: NSObject, ObservableObject {
                 connection.videoOrientation = .portrait
             }
             if connection.isVideoMirroringSupported {
+                connection.automaticallyAdjustsVideoMirroring = false
                 connection.isVideoMirrored = (cameraPosition == .front)
             }
         }
 
-        session.commitConfiguration()
+        return true
     }
 }
 
