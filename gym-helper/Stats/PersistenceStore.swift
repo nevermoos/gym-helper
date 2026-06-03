@@ -1,14 +1,26 @@
 import Foundation
 
 /// 本地 JSON 持久化（「当日累加」语义，零额外依赖）。
+@MainActor
 final class PersistenceStore {
     static let shared = PersistenceStore()
 
-    private(set) var history: WorkoutHistory
+    private let legacyHistory: WorkoutHistory
+    var history: WorkoutHistory {
+        var merged = legacyHistory
+        for session in SessionStore.shared.sessions {
+            guard let day = session.recordedDay else { continue }
+            var record = merged.dailyRecords[day] ?? DailyWorkoutRecord(exercises: [:])
+            record.exercises[session.exerciseId, default: 0] += session.reps
+            merged.dailyRecords[day] = record
+            if day > (merged.lastUpdated ?? "") { merged.lastUpdated = day }
+        }
+        return merged
+    }
     private(set) var goals: WorkoutGoals
 
     private init() {
-        self.history = Self.load(WorkoutHistory.self, file: "workout_history.json")
+        self.legacyHistory = Self.load(WorkoutHistory.self, file: "workout_history.json")
             ?? WorkoutHistory(dailyRecords: [:], lastUpdated: nil)
         self.goals = Self.load(WorkoutGoals.self, file: "workout_goals.json")
             ?? WorkoutGoals(daily: [:], weekly: ["total_workouts": 4])
@@ -32,15 +44,6 @@ final class PersistenceStore {
     }
 
     // MARK: - 历史
-
-    func addCount(_ exerciseId: String, count: Int, date: Date = Date()) {
-        let key = date.dayKey
-        var day = history.dailyRecords[key] ?? DailyWorkoutRecord(exercises: [:])
-        day.exercises[exerciseId] = (day.exercises[exerciseId] ?? 0) + count
-        history.dailyRecords[key] = day
-        history.lastUpdated = key
-        save(history, file: "workout_history.json")
-    }
 
     func records(for date: Date) -> [String: Int] {
         history.dailyRecords[date.dayKey]?.exercises ?? [:]

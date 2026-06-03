@@ -45,6 +45,9 @@ extension ExerciseCounter.Stage {
 
 struct TrackView: View {
     @StateObject private var viewModel = TrackViewModel()
+    @AppStorage("sound_enabled") private var soundEnabled = true
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var isVisible = false
 
     var body: some View {
         Group {
@@ -57,9 +60,20 @@ struct TrackView: View {
             }
         }
         .onAppear {
-            viewModel.activateCamera()
+            isVisible = true
+            viewModel.soundEnabled = soundEnabled
+            if scenePhase == .active { viewModel.activateCamera() }
         }
-        .onDisappear { viewModel.deactivateCamera() }
+        .onDisappear {
+            isVisible = false
+            viewModel.deactivateCamera()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard isVisible else { return }
+            if phase == .active { viewModel.activateCamera() }
+            if phase == .background { viewModel.deactivateCamera() }
+        }
+        .onChange(of: soundEnabled) { _, enabled in viewModel.soundEnabled = enabled }
         .alert("提示", isPresented: $viewModel.showSaveAlert) {
             Button("好的", role: .cancel) {}
         } message: {
@@ -227,9 +241,9 @@ struct TrackView: View {
             HStack(spacing: 12) {
                 IconButton(systemImage: "arrow.triangle.2.circlepath",
                            action: { viewModel.switchCamera() })
-                IconButton(systemImage: viewModel.soundEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
-                           active: viewModel.soundEnabled,
-                           action: { viewModel.soundEnabled.toggle() })
+                IconButton(systemImage: soundEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                           active: soundEnabled,
+                           action: { soundEnabled.toggle() })
                 Spacer()
                 IconButton(systemImage: "arrow.counterclockwise",
                            action: { viewModel.resetCounter() })
@@ -269,6 +283,8 @@ struct TrackView: View {
             }
         }
         .buttonStyle(.plain)
+        .disabled(!viewModel.cameraManager.isRunning)
+        .accessibilityLabel(viewModel.isRunning ? "暂停计数" : "开始计数")
     }
 
     // MARK: - 相机未授权占位

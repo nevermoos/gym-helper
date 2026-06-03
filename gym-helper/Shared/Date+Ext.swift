@@ -51,10 +51,7 @@ extension Date {
     /// 指定日期所在月份的起止（用于历史聚合）。
     static func monthRange(for date: Date) -> (start: Date, end: Date) {
         let start = Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: date)) ?? date
-        var components = DateComponents()
-        components.month = 1
-        components.day = -1
-        let end = Calendar.current.date(byAdding: components, to: start) ?? date
+        let end = Calendar.current.date(byAdding: .month, value: 1, to: start) ?? date
         return (start, end)
     }
 

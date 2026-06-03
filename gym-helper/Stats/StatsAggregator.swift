@@ -14,6 +14,7 @@ struct ExerciseProgress: Identifiable {
 }
 
 /// 本地训练统计聚合（今日 / 本周 / 本月 + 目标进度）。
+@MainActor
 final class StatsAggregator {
     static func todayProgress() -> [ExerciseProgress] {
         build(from: PersistenceStore.shared.records(for: Date()), scale: 1)

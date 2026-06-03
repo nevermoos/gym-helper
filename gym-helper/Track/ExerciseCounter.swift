@@ -1,173 +1,99 @@
 import Foundation
 import CoreGraphics
 
-/// 计数引擎。
-/// 状态机 + 中位数平滑（2σ 离群剔除）+ 最小重复时长节流；腿部动作左右腿独立计数。
+/// Rep detection with hysteresis, a short median filter and a separate lane for each leg.
 struct ExerciseCounter {
     enum Direction: String { case increasing, decreasing }
     enum Stage: String { case prepare, up, down }
 
+    private struct Lane {
+        private(set) var stage: Stage = .prepare
+        private var samples: [Double] = []
+        private var lastRep: TimeInterval?
+
+        mutating func update(
+            angle: Double?, config: ExerciseConfig, timestamp: TimeInterval, counting: Bool
+        ) -> (angle: Double?, completed: Bool) {
+            guard let angle else {
+                samples.removeAll()
+                stage = .prepare
+                return (nil, false)
+            }
+            samples.append(angle)
+            if samples.count > 5 { samples.removeFirst() }
+            let filtered = samples.median
+            let decreasing = config.direction == .decreasing
+            let ready: Stage = decreasing ? .down : .up
+            if filtered >= (decreasing ? config.downAngle : config.upAngle) {
+                stage = ready
+            } else if filtered <= (decreasing ? config.upAngle : config.downAngle), stage == ready {
+                stage = decreasing ? .up : .down
+                if counting, lastRep.map({ timestamp - $0 >= 0.5 }) ?? true {
+                    lastRep = timestamp
+                    return (filtered, true)
+                }
+            }
+            return (filtered, false)
+        }
+    }
+
     let config: ExerciseConfig
-
-    private(set) var counter: Int = 0
+    private(set) var counter = 0
     private(set) var stage: Stage = .prepare
+    private var sharedLane = Lane()
+    private var leftLane = Lane()
+    private var rightLane = Lane()
 
-    private var angleHistory: [Double] = []
-    private var legStages: [BodySide: Stage] = [.left: .prepare, .right: .prepare]
-    private var lastCountTime: CFTimeInterval = 0
-    private let minRepTime: CFTimeInterval = 0.5
-
-    private var direction: Direction { config.direction }
-
-    init(config: ExerciseConfig) {
-        self.config = config
-    }
-
-    mutating func reset() {
-        counter = 0
-        stage = .prepare
-        angleHistory.removeAll()
-        legStages = [.left: .prepare, .right: .prepare]
-        lastCountTime = 0
-    }
-
-    /// 手动校正次数（供 +/- 调整按钮使用）。
     mutating func setCount(_ value: Int) {
-        counter = value
+        counter = max(0, value)
     }
 
-    // MARK: - 主入口
+    mutating func clearPose() {
+        sharedLane = Lane()
+        leftLane = Lane()
+        rightLane = Lane()
+        stage = .prepare
+    }
 
-    /// 输入 17 个关键点（按顺序），返回用于展示的平滑角度，无法计算时返回 nil。
-    /// - Parameter counting: 为 true 时累加次数；为 false 时仅更新角度与阶段显示，不计数。
-    mutating func count(joints: [PoseJoint?], counting: Bool = true) -> Double? {
-        let kp = config.keypoints
-        guard let leftAngle = angle(from: joints, indices: kp.left),
-              let rightAngle = angle(from: joints, indices: kp.right) else {
-            return nil
-        }
-
+    mutating func count(
+        joints: [PoseJoint?], imageAspectRatio: CGFloat, counting: Bool = true,
+        timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime
+    ) -> Double? {
+        let keypoints = config.keypoints
+        let left = angle(from: joints, indices: keypoints.left, aspectRatio: imageAspectRatio)
+        let right = angle(from: joints, indices: keypoints.right, aspectRatio: imageAspectRatio)
         if config.isLegExercise {
-            return countLeg(leftAngle: leftAngle, rightAngle: rightAngle, counting: counting)
+            let leftResult = leftLane.update(angle: left, config: config, timestamp: timestamp, counting: counting)
+            let rightResult = rightLane.update(angle: right, config: config, timestamp: timestamp, counting: counting)
+            counter += (leftResult.completed ? 1 : 0) + (rightResult.completed ? 1 : 0)
+            if leftResult.completed || rightResult.completed {
+                stage = leftResult.completed ? leftLane.stage : rightLane.stage
+            } else {
+                stage = leftLane.stage == .prepare ? rightLane.stage : leftLane.stage
+            }
+            return average(leftResult.angle, rightResult.angle)
         }
 
-        let avg = (leftAngle + rightAngle) / 2
-        guard let smoothed = smooth(avg) else { return nil }
-
-        let up = config.upAngle
-        let down = config.downAngle
-
-        if direction == .decreasing {
-            if smoothed > down {
-                stage = .down
-            } else if smoothed < up, stage == .down {
-                if counting, checkTiming() {
-                    stage = .up
-                    counter += 1
-                    lastCountTime = ProcessInfo.processInfo.systemUptime
-                } else if counting == false {
-                    stage = .up
-                }
-            }
-        } else {
-            if smoothed > up {
-                stage = .up
-            } else if smoothed < down, stage == .up {
-                if counting, checkTiming() {
-                    stage = .down
-                    counter += 1
-                    lastCountTime = ProcessInfo.processInfo.systemUptime
-                } else if counting == false {
-                    stage = .down
-                }
-            }
-        }
-        return smoothed
+        let result = sharedLane.update(angle: average(left, right), config: config, timestamp: timestamp, counting: counting)
+        if result.completed { counter += 1 }
+        stage = sharedLane.stage
+        return result.angle
     }
 
-    // MARK: - 腿部动作（左右腿独立状态机）
-
-    private mutating func countLeg(leftAngle: Double, rightAngle: Double, counting: Bool) -> Double {
-        let up = config.upAngle
-        let down = config.downAngle
-
-        guard !(counting && !checkTiming()) else { return (leftAngle + rightAngle) / 2 }
-
-        if direction == .decreasing {
-            if leftAngle > down {
-                legStages[.left] = .down
-            } else if leftAngle < up, legStages[.left] == .down {
-                if counting {
-                    counter += 1
-                    lastCountTime = ProcessInfo.processInfo.systemUptime
-                }
-                legStages[.left] = .up
-            }
-            if rightAngle > down {
-                legStages[.right] = .down
-            } else if rightAngle < up, legStages[.right] == .down {
-                if counting {
-                    counter += 1
-                    lastCountTime = ProcessInfo.processInfo.systemUptime
-                }
-                legStages[.right] = .up
-            }
-        } else {
-            if leftAngle > up {
-                legStages[.left] = .up
-            } else if leftAngle < down, legStages[.left] == .up {
-                if counting {
-                    counter += 1
-                    lastCountTime = ProcessInfo.processInfo.systemUptime
-                }
-                legStages[.left] = .down
-            }
-            if rightAngle > up {
-                legStages[.right] = .up
-            } else if rightAngle < down, legStages[.right] == .up {
-                if counting {
-                    counter += 1
-                    lastCountTime = ProcessInfo.processInfo.systemUptime
-                }
-                legStages[.right] = .down
-            }
-        }
-        return (leftAngle + rightAngle) / 2
+    private func average(_ left: Double?, _ right: Double?) -> Double? {
+        if let left, let right { return (left + right) / 2 }
+        return left ?? right
     }
 
-    // MARK: - 辅助
-
-    private func angle(from joints: [PoseJoint?], indices: [Int]) -> Double? {
+    private func angle(from joints: [PoseJoint?], indices: [Int], aspectRatio: CGFloat) -> Double? {
         guard indices.count == 3,
               let j0 = joints[safe: indices[0]], let a = j0?.location,
               let j1 = joints[safe: indices[1]], let b = j1?.location,
-              let j2 = joints[safe: indices[2]], let c = j2?.location else {
-            return nil
-        }
-        return AngleMath.calculateAngle(a, b, c)
+              let j2 = joints[safe: indices[2]], let c = j2?.location else { return nil }
+        return AngleMath.calculateAngle(
+            CGPoint(x: a.x * aspectRatio, y: a.y),
+            CGPoint(x: b.x * aspectRatio, y: b.y),
+            CGPoint(x: c.x * aspectRatio, y: c.y)
+        )
     }
-
-    /// 中位数滤波：去掉距中位数超过 2σ 的离群点后取均值。
-    private mutating func smooth(_ angle: Double) -> Double? {
-        angleHistory.append(angle)
-        if angleHistory.count > 120 { angleHistory.removeFirst() }
-        if angleHistory.count < 3 { return angle }
-
-        let arr = angleHistory
-        let median = arr.median
-        let mean = arr.reduce(0, +) / Double(arr.count)
-        let variance = arr.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(arr.count)
-        let std = sqrt(variance)
-        let filtered = arr.filter { abs($0 - median) <= 2 * std }
-        return filtered.isEmpty ? angle : filtered.reduce(0, +) / Double(filtered.count)
-    }
-
-    private func checkTiming() -> Bool {
-        ProcessInfo.processInfo.systemUptime - lastCountTime >= minRepTime
-    }
-}
-
-enum BodySide: Hashable {
-    case left
-    case right
 }

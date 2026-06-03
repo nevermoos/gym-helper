@@ -12,6 +12,8 @@ struct WorkoutSession: Codable, Identifiable, Equatable {
     let reps: Int
     /// 每次动作完成时刻（相对 start 的秒数）。
     let repTimestamps: [TimeInterval]
+    /// New sessions are counted directly. Legacy sessions already exist in the daily totals.
+    var recordedDay: String? = nil
 
     var duration: TimeInterval { end.timeIntervalSince(start) }
 
@@ -47,9 +49,8 @@ final class SessionStore {
         sessions = decoded
     }
 
-    func append(_ session: WorkoutSession) {
-        sessions.insert(session, at: 0)
-        save()
+    func append(_ session: WorkoutSession) throws {
+        try persist([session] + sessions)
     }
 
     func session(for exerciseId: String) -> [WorkoutSession] {
@@ -58,8 +59,7 @@ final class SessionStore {
 
     /// 清除全部本地训练会话记录。
     func clearAll() {
-        sessions = []
-        save()
+        try? persist([])
     }
 
     /// 最近 N 条会话。
@@ -67,8 +67,9 @@ final class SessionStore {
         Array(sessions.prefix(20))
     }
 
-    private func save() {
-        guard let data = try? JSONEncoder().encode(sessions) else { return }
-        try? data.write(to: fileURL)
+    private func persist(_ updated: [WorkoutSession]) throws {
+        let data = try JSONEncoder().encode(updated)
+        try data.write(to: fileURL, options: .atomic)
+        sessions = updated
     }
 }

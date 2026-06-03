@@ -1,5 +1,6 @@
 import SwiftUI
 import Combine
+import CoreVideo
 
 @MainActor
 final class TrackViewModel: ObservableObject {
@@ -13,7 +14,6 @@ final class TrackViewModel: ObservableObject {
     @Published var joints: [PoseJoint?]?       // 最近一次检测到的人体关键点
 
     @Published var soundEnabled = true
-    @Published var selectedDate = Date()
     @Published var showSaveAlert = false
 
     var saveMessage: String?
@@ -21,6 +21,9 @@ final class TrackViewModel: ObservableObject {
     private var counter: ExerciseCounter
     private var lastCount = 0
     private var sessionStartDate: Date?
+    private var activeSince: TimeInterval?
+    private var elapsed: TimeInterval = 0
+    private var cameraActivation: UUID?
     private var repTimestamps: [TimeInterval] = []
     /// 上次骨架 UI 刷新时间（限频用）。
     private var lastUIRefresh = Date.distantPast
@@ -45,16 +48,19 @@ final class TrackViewModel: ObservableObject {
 
     /// 进入训练页：开启相机并保持实时姿态检测，使预览与骨骼叠加随时可见。
     func activateCamera() {
+        let activation = UUID()
+        cameraActivation = activation
         cameraManager.onFrame = { [weak self] pixelBuffer in
             let detected = PoseDetector.shared.detect(pixelBuffer)
+            let aspectRatio = CGFloat(CVPixelBufferGetWidth(pixelBuffer)) / CGFloat(CVPixelBufferGetHeight(pixelBuffer))
             DispatchQueue.main.async {
-                self?.receive(joints: detected)
+                guard let self, self.cameraActivation == activation else { return }
+                self.receive(joints: detected, aspectRatio: aspectRatio)
             }
         }
-        // 稍延一拍再发起权限请求，确保视图已完全呈现，
-        // 避免个别场景下系统授权框无法弹出。
         DispatchQueue.main.async { [weak self] in
-            self?.cameraManager.start()
+            guard let self, self.cameraActivation == activation else { return }
+            self.cameraManager.start()
         }
     }
 
@@ -66,26 +72,32 @@ final class TrackViewModel: ObservableObject {
 
     /// 离开训练页：停止检测与相机。
     func deactivateCamera() {
+        cameraActivation = nil
         cameraManager.onFrame = nil
         cameraManager.stop()
+        stop()
+        joints = nil
+        displayAngle = nil
     }
 
     // MARK: - 计数控制
 
     /// 开始 / 停止计数。相机在 activateCamera 中已常开。
     func start() {
-        sessionStartDate = Date()
-        repTimestamps = []
-        counter = ExerciseCounter(config: selectedExercise)
-        count = 0
-        lastCount = 0
+        guard !isRunning, cameraManager.isRunning else { return }
+        if sessionStartDate == nil { sessionStartDate = Date() }
+        counter.clearPose()
         stage = .prepare
-        displayAngle = nil
+        activeSince = ProcessInfo.processInfo.systemUptime
         isRunning = true
     }
 
     func stop() {
+        elapsed = sessionDuration
+        activeSince = nil
         isRunning = false
+        counter.clearPose()
+        stage = .prepare
     }
 
     func toggle() {
@@ -104,63 +116,55 @@ final class TrackViewModel: ObservableObject {
         displayAngle = nil
         joints = nil
         repTimestamps = []
-        if isRunning {
-            sessionStartDate = Date()
-        }
+        elapsed = 0
+        activeSince = isRunning ? ProcessInfo.processInfo.systemUptime : nil
+        sessionStartDate = isRunning ? Date() : nil
     }
 
     func adjustCount(_ delta: Int) {
         count = max(0, count + delta)
         counter.setCount(count)
+        if delta < 0, repTimestamps.count > count {
+            repTimestamps.removeLast(repTimestamps.count - count)
+        }
         lastCount = count
     }
 
     func select(_ exercise: ExerciseConfig) {
+        guard selectedExercise != exercise else { return }
         selectedExercise = exercise
-        counter = ExerciseCounter(config: exercise)
-        count = 0
-        lastCount = 0
-        stage = .prepare
-        displayAngle = nil
-        joints = nil
-        repTimestamps = []
-        if isRunning {
-            sessionStartDate = Date()
-        }
+        resetCounter()
     }
 
     // MARK: - 帧处理
 
     /// 每帧调用：计数状态机逐帧推进（保证计数准确）；
     /// 骨架/角度 UI 以约 20fps 限频刷新，避免 30fps 全量重绘造成卡顿。
-    private func receive(joints: [PoseJoint?]?) {
+    private func receive(joints: [PoseJoint?]?, aspectRatio: CGFloat) {
         guard let detected = joints else {
-            // 立即清空骨架（从「有人」到「无人」的切换需要即时反馈）。
             if self.joints != nil { self.joints = nil }
+            if displayAngle != nil { displayAngle = nil }
+            counter.clearPose()
+            if stage != .prepare { stage = .prepare }
             return
         }
 
-        var angle: Double?
-        if let a = counter.count(joints: detected, counting: isRunning) {
-            angle = a
-            if isRunning {
-                let newCount = counter.counter
-                if count != newCount { count = newCount }
-                if stage != counter.stage { stage = counter.stage }
-                if newCount > lastCount {
-                    for _ in lastCount..<newCount {
-                        if let start = sessionStartDate {
-                            repTimestamps.append(Date().timeIntervalSince(start))
-                        }
-                    }
-                    if soundEnabled {
-                        SoundManager.shared.playCount()
-                        if newCount % 10 == 0 {
-                            SoundManager.shared.playMilestone()
-                        }
-                    }
-                    lastCount = newCount
+        let angle = counter.count(joints: detected, imageAspectRatio: aspectRatio, counting: isRunning)
+        if isRunning {
+            let newCount = counter.counter
+            if count != newCount { count = newCount }
+            if stage != counter.stage { stage = counter.stage }
+            if newCount > lastCount {
+                for _ in lastCount..<newCount {
+                    repTimestamps.append(sessionDuration)
                 }
+                if soundEnabled {
+                    SoundManager.shared.playCount()
+                    if newCount % 10 == 0 {
+                        SoundManager.shared.playMilestone()
+                    }
+                }
+                lastCount = newCount
             }
         }
 
@@ -181,23 +185,31 @@ final class TrackViewModel: ObservableObject {
             showSaveAlert = true
             return
         }
+        stop()
+        let now = Date()
+        let start = sessionStartDate ?? now
         let session = WorkoutSession(
             id: UUID().uuidString,
             exerciseId: selectedExercise.id,
             exerciseName: selectedExercise.localizedName,
-            start: sessionStartDate ?? Date(),
-            end: Date(),
+            start: start,
+            end: start.addingTimeInterval(elapsed),
             reps: count,
-            repTimestamps: repTimestamps
+            repTimestamps: repTimestamps,
+            recordedDay: now.dayKey
         )
-        SessionStore.shared.append(session)
-        PersistenceStore.shared.addCount(selectedExercise.id, count: count, date: selectedDate)
-        stop()
+        do {
+            try SessionStore.shared.append(session)
+            resetCounter()
+            saveMessage = "本次训练已保存"
+        } catch {
+            saveMessage = "未能保存训练，请重试。"
+        }
+        showSaveAlert = true
     }
 
     var sessionDuration: TimeInterval {
-        guard let start = sessionStartDate else { return 0 }
-        return Date().timeIntervalSince(start)
+        elapsed + (activeSince.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0)
     }
 
     var formattedDuration: String {
