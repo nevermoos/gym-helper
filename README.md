@@ -1,37 +1,35 @@
-# gymHelper
+# gym-helper（健身助手）
 
-#### 介绍
-这是一个健身助手的iOS APP
+一款 iOS 健身辅助 App：用 **摄像头实时识别健身动作并自动计数**，同时读取 **iPhone 健康数据**（步数、心率、活动能量、锻炼记录等）形成可视化统计。橘黄主题、简洁现代、全设备端、无云端上传。
 
-#### 软件架构
-软件架构说明
+- 技术栈：Swift / SwiftUI + AVFoundation + Vision（人体姿态识别）+ HealthKit + Swift Charts
+- 目标系统：iOS 17+
+- 计数引擎：基于关节角度阈值状态机（数据驱动 11 种动作），支持腿部动作左右独立计数
+- 健康：活动三环、步数、心率、锻炼记录、趋势图
 
+## 快速开始
 
-#### 安装教程
+1. 用 Xcode（推荐 15+）打开 `gym-helper.xcodeproj`。
+2. 选中 `gym-helper` target → Signing & Capabilities → 选择开发团队（HealthKit 已开启）。
+3. 选**真机**运行（摄像头与 Vision 姿态识别、HealthKit 均依赖真机；模拟器仅可预览 UI）。
 
-1.  xxxx
-2.  xxxx
-3.  xxxx
+## 目录
 
-#### 使用说明
+```
+Config/        工程配置（Info.plist、entitlements）
+gym-helper/    源码（Track / Health / Stats / Charts / Profile / Shared / Resources）
+gym-helper.xcodeproj
+docs/          项目/产品/交互/技术文档 与 PRD
+```
 
-1.  xxxx
-2.  xxxx
-3.  xxxx
+## 文档
 
-#### 参与贡献
+| 文档 | 说明 |
+| --- | --- |
+| [docs/项目文档.md](docs/项目文档.md) | 项目简介、技术栈、目录、构建运行、权限 |
+| [docs/产品文档.md](docs/产品文档.md) | 产品定位、用户、功能清单、边界 |
+| [docs/交互文档.md](docs/交互文档.md) | 信息架构、各页交互、控件与状态 |
+| [docs/技术文档.md](docs/技术文档.md) | 架构、计数算法、姿态管线、数据模型、HealthKit |
+| [docs/PRD.md](docs/PRD.md) | 需求、用户故事、功能验收、路线图、风险 |
 
-1.  Fork 本仓库
-2.  新建 Feat_xxx 分支
-3.  提交代码
-4.  新建 Pull Request
-
-
-#### 特技
-
-1.  使用 Readme\_XXX.md 来支持不同的语言，例如 Readme\_en.md, Readme\_zh.md
-2.  Gitee 官方博客 [blog.gitee.com](https://blog.gitee.com)
-3.  你可以 [https://gitee.com/explore](https://gitee.com/explore) 这个地址来了解 Gitee 上的优秀开源项目
-4.  [GVP](https://gitee.com/gvp) 全称是 Gitee 最有价值开源项目，是综合评定出的优秀开源项目
-5.  Gitee 官方提供的使用手册 [https://gitee.com/help](https://gitee.com/help)
-6.  Gitee 封面人物是一档用来展示 Gitee 会员风采的栏目 [https://gitee.com/gitee-stars/](https://gitee.com/gitee-stars/)
+English version: [README.en.md](README.en.md)
