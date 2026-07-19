@@ -76,7 +76,7 @@ final class CameraManager: NSObject, ObservableObject {
                 self.session.addOutput(self.videoOutput)
             }
 
-            if let connection = self.videoOutput.connection {
+            if let connection = self.videoOutput.connection(with: .video) {
                 if connection.isVideoOrientationSupported {
                     connection.videoOrientation = .portrait
                 }
@@ -111,6 +111,7 @@ final class CameraManager: NSObject, ObservableObject {
     /// 切换前置/后置摄像头：停止会话、更新位置、重建并重启。
     func switchCamera() {
         cameraPosition = (cameraPosition == .front) ? .back : .front
+        isRunning = false
         sessionQueue.async { [weak self] in
             self?.session.stopRunning()
         }

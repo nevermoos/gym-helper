@@ -103,31 +103,25 @@ final class HealthManager: ObservableObject {
                      calories: Double? = nil) async -> Bool {
         guard isAuthorized else { return false }
         let activity = Self.activityType(for: exerciseId)
-
-        let config = HKWorkoutConfiguration()
-        config.activityType = activity
-        let builder = HKWorkoutBuilder(healthStore: healthStore, configuration: config, device: nil)
-
+        let energy: HKQuantity? = {
+            guard let calories, calories > 0 else { return nil }
+            return HKQuantity(unit: .kilocalorie(), doubleValue: calories)
+        }()
         let metadata: [String: Any] = [
             "com.gymhelper.workoutType": activity.rawValue,
             "com.gymhelper.exerciseId": exerciseId,
             "com.gymhelper.reps": reps
         ]
-
+        let workout = HKWorkout(activityType: activity,
+                                start: start,
+                                end: end,
+                                duration: duration,
+                                totalEnergyBurned: energy,
+                                totalDistance: nil,
+                                metadata: metadata)
         do {
-            try await builder.startCollection(at: start)
-            if let calories, calories > 0 {
-                let energy = HKQuantity(unit: .kilocalorie(), doubleValue: calories)
-                let sample = HKQuantitySample(type: HKQuantityType(.activeEnergyBurned),
-                                              quantity: energy,
-                                              start: start,
-                                              end: end)
-                try await builder.addSamples([sample])
-            }
-            try await builder.addMetadata(metadata)
-            try await builder.endCollection(at: end)
-            let workout = try await builder.finishWorkout()
-            return workout != nil
+            try await healthStore.save(workout)
+            return true
         } catch {
             return false
         }
