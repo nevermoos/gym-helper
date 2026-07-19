@@ -25,8 +25,13 @@ final class HealthManager: ObservableObject {
             HKQuantityType(.distanceWalkingRunning),
             .workoutType()
         ]
+        // 训练记录需要写入「体能训练」样本，因此需要 workout 与 活动能量 的写入权限。
+        let toShare: Set<HKSampleType> = [
+            .workoutType(),
+            HKQuantityType(.activeEnergyBurned)
+        ]
         do {
-            try await healthStore.requestAuthorization(toShare: [], read: types)
+            try await healthStore.requestAuthorization(toShare: toShare, read: types)
             isAuthorized = true
         } catch {
             errorMessage = error.localizedDescription
@@ -80,6 +85,58 @@ final class HealthManager: ObservableObject {
                 continuation.resume(returning: mapped)
             }
             healthStore.execute(query)
+        }
+    }
+
+    // MARK: - 写入训练记录
+
+    /// 将一次训练会话写入健康 App。返回是否写入成功。
+    /// - Parameters:
+    ///   - calories: 估算的消耗卡路里（千卡），为 nil 时不记录能量。
+    @discardableResult
+    func saveWorkout(exerciseId: String,
+                     title: String,
+                     start: Date,
+                     end: Date,
+                     duration: TimeInterval,
+                     reps: Int,
+                     calories: Double? = nil) async -> Bool {
+        guard isAuthorized else { return false }
+        let activity = Self.activityType(for: exerciseId)
+        let energy: HKQuantity? = {
+            guard let calories else { return nil }
+            return HKQuantity(unit: .kilocalorie(), doubleValue: calories)
+        }()
+        let metadata: [String: Any] = [
+            HKMetadataKeyWorkoutType: activity.rawValue,
+            "com.gymhelper.exerciseId": exerciseId,
+            "com.gymhelper.reps": reps
+        ]
+        let workout = HKWorkout(activityType: activity,
+                                start: start,
+                                end: end,
+                                duration: duration,
+                                totalEnergyBurned: energy,
+                                totalDistance: nil,
+                                metadata: metadata)
+        do {
+            try await healthStore.save(workout)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// 将动作类型映射到 HealthKit 训练类型。
+    static func activityType(for exerciseId: String) -> HKWorkoutActivityType {
+        switch exerciseId {
+        case "pullup":
+            return .functionalStrengthTraining
+        case "squat", "pushup", "situp", "bicep_curl", "lateral_raise",
+             "overhead_press", "leg_raise", "knee_raise", "knee_press", "crunch":
+            return .traditionalStrengthTraining
+        default:
+            return .mixedMetabolicCardioTraining
         }
     }
 

@@ -33,7 +33,8 @@ struct SkeletonOverlayView: View {
     private func point(_ index: Int) -> CGPoint? {
         guard index < joints.count else { return nil }
         guard let joint = joints[index] else { return nil }
+        // Vision 坐标为 y 轴向上，元数据坐标系为 y 轴向下，需翻转 y。
         return previewLayer.layerRectConverted(fromMetadataOutputRect:
-            CGRect(x: joint.location.x, y: joint.location.y, width: 0, height: 0)).origin
+            CGRect(x: joint.location.x, y: 1 - joint.location.y, width: 0, height: 0)).origin
     }
 }
