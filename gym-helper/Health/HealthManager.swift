@@ -103,25 +103,31 @@ final class HealthManager: ObservableObject {
                      calories: Double? = nil) async -> Bool {
         guard isAuthorized else { return false }
         let activity = Self.activityType(for: exerciseId)
-        let energy: HKQuantity? = {
-            guard let calories else { return nil }
-            return HKQuantity(unit: .kilocalorie(), doubleValue: calories)
-        }()
+
+        let config = HKWorkoutConfiguration()
+        config.activityType = activity
+        let builder = HKWorkoutBuilder(healthStore: healthStore, configuration: config, device: nil)
+
         let metadata: [String: Any] = [
-            HKMetadataKeyWorkoutType: activity.rawValue,
+            "com.gymhelper.workoutType": activity.rawValue,
             "com.gymhelper.exerciseId": exerciseId,
             "com.gymhelper.reps": reps
         ]
-        let workout = HKWorkout(activityType: activity,
-                                start: start,
-                                end: end,
-                                duration: duration,
-                                totalEnergyBurned: energy,
-                                totalDistance: nil,
-                                metadata: metadata)
+
         do {
-            try await healthStore.save(workout)
-            return true
+            try await builder.startCollection(at: start)
+            if let calories, calories > 0 {
+                let energy = HKQuantity(unit: .kilocalorie(), doubleValue: calories)
+                let sample = HKQuantitySample(type: HKQuantityType(.activeEnergyBurned),
+                                              quantity: energy,
+                                              start: start,
+                                              end: end)
+                try await builder.addSamples([sample])
+            }
+            try await builder.addMetadata(metadata)
+            try await builder.endCollection(at: end)
+            let workout = try await builder.finishWorkout()
+            return workout != nil
         } catch {
             return false
         }
@@ -136,7 +142,7 @@ final class HealthManager: ObservableObject {
              "overhead_press", "leg_raise", "knee_raise", "knee_press", "crunch":
             return .traditionalStrengthTraining
         default:
-            return .mixedMetabolicCardioTraining
+            return .mixedCardio
         }
     }
 
