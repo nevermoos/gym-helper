@@ -4,61 +4,117 @@ import Charts
 struct ChartsView: View {
     @StateObject private var viewModel = ChartsViewModel()
 
+    private var total: Double { viewModel.points.reduce(0) { $0 + $1.count } }
+    private var avg: Double { viewModel.points.isEmpty ? 0 : total / Double(viewModel.points.count) }
+    private var maxValue: Double { viewModel.points.map(\.count).max() ?? 0 }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    Picker("指标", selection: $viewModel.metric) {
-                        ForEach(ChartMetric.allCases) { m in
-                            Text(m.rawValue).tag(m)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-
-                    Picker("范围", selection: $viewModel.range) {
-                        ForEach(ChartRange.allCases) { r in
-                            Text(r.rawValue).tag(r)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-
+                    controlsCard
                     chartCard
+                    summaryCard
                 }
-                .padding(.vertical)
+                .padding(16)
             }
             .navigationTitle("趋势")
+            .navigationBarTitleDisplayMode(.large)
             .background(Theme.background.ignoresSafeArea())
             .task { await viewModel.load() }
-            .onChange(of: viewModel.range) { _ in Task { await viewModel.load() } }
-            .onChange(of: viewModel.metric) { _ in Task { await viewModel.load() } }
+        }
+    }
+
+    private var controlsCard: some View {
+        Card {
+            VStack(spacing: 12) {
+                SegmentedControl(items: ChartMetric.allCases, selection: $viewModel.metric) { $0.title }
+                SegmentedControl(items: ChartRange.allCases, selection: $viewModel.range) { $0.title }
+            }
         }
     }
 
     private var chartCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("\(viewModel.metric.rawValue)趋势").font(.titleMedium)
-            if viewModel.points.isEmpty {
-                Text("暂无数据")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 180)
-            } else {
-                Chart {
-                    ForEach(viewModel.points) { point in
-                        BarMark(
-                            x: .value("日期", point.date, unit: viewModel.range.isMonthly ? .month : .day),
-                            y: .value("数值", point.count)
-                        )
-                        .foregroundStyle(Theme.primary.gradient)
+        Card {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: viewModel.metric.title, icon: "chart.xyaxis.line")
+                if viewModel.points.isEmpty {
+                    EmptyHint(text: "暂无数据", icon: "chart.xyaxis.line")
+                        .frame(height: 200)
+                } else {
+                    Chart {
+                        ForEach(viewModel.points, id: \.date) { p in
+                            AreaMark(
+                                x: .value("日期", p.date),
+                                y: .value(viewModel.metric.title, p.count)
+                            )
+                            .interpolationMethod(.catmullRom)
+                            .foregroundStyle(
+                                LinearGradient(
+                                    colors: [Theme.primary.opacity(0.35), Theme.primary.opacity(0.02)],
+                                    startPoint: .top, endPoint: .bottom
+                                )
+                            )
+                            LineMark(
+                                x: .value("日期", p.date),
+                                y: .value(viewModel.metric.title, p.count)
+                            )
+                            .interpolationMethod(.catmullRom)
+                            .foregroundStyle(AppGradient.primary)
+                            .lineStyle(StrokeStyle(lineWidth: 3))
+                        }
+                    }
+                    .frame(height: 220)
+                    .chartXAxis {
+                        AxisMarks(values: .automatic) { value in
+                            AxisGridLine().foregroundStyle(Color(.separator).opacity(0.4))
+                            AxisValueLabel {
+                                if let date = value.as(Date.self) {
+                                    date.formatted(viewModel.range.isMonthly ? .dateTime.month() : .dateTime.month().day())
+                                }
+                            }
+                        }
+                    }
+                    .chartYAxis {
+                        AxisMarks { _ in
+                            AxisGridLine().foregroundStyle(Color(.separator).opacity(0.4))
+                        }
                     }
                 }
-                .frame(height: 220)
             }
         }
-        .padding()
-        .background(Theme.secondaryBackground, in: RoundedRectangle(cornerRadius: Theme.cornerRadius))
-        .padding(.horizontal)
+    }
+
+    private var summaryCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "数据概览", icon: "sum")
+                HStack(spacing: 12) {
+                    StatPill(label: "平均", value: avg.formattedNumberString(), unit: viewModel.metric == .steps ? "步" : "千卡")
+                    StatPill(label: "总计", value: total.formattedNumberString(), unit: viewModel.metric == .steps ? "步" : "千卡")
+                    StatPill(label: "最高", value: maxValue.formattedNumberString(), unit: viewModel.metric == .steps ? "步" : "千卡")
+                }
+            }
+        }
+    }
+}
+
+/// 概览小方块。
+struct StatPill: View {
+    let label: String
+    let value: String
+    let unit: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.footnote).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(value).font(.titleMedium).foregroundStyle(Theme.textPrimary)
+                Text(unit).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: Theme.smallRadius, style: .continuous))
     }
 }
