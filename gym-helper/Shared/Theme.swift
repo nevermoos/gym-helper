@@ -23,4 +23,8 @@ extension Font {
     static let titleMedium = Font.system(size: 20, weight: .semibold)
     static let bodyRegular = Font.system(size: 16, weight: .regular)
     static let caption = Font.system(size: 13, weight: .regular)
+    static let subhead = Font.system(size: 15, weight: .medium)
+    static let footnote = Font.system(size: 12, weight: .regular)
+    static let display = Font.system(size: 34, weight: .bold)
+    static let headline = Font.system(size: 17, weight: .semibold)
 }

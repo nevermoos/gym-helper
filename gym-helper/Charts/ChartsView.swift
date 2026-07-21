@@ -4,9 +4,9 @@ import Charts
 struct ChartsView: View {
     @StateObject private var viewModel = ChartsViewModel()
 
-    private var total: Double { viewModel.points.reduce(0) { $0 + $1.count } }
-    private var avg: Double { viewModel.points.isEmpty ? 0 : total / Double(viewModel.points.count) }
-    private var maxValue: Double { viewModel.points.map(\.count).max() ?? 0 }
+    private var total: Int { viewModel.points.reduce(0) { $0 + $1.count } }
+    private var maxValue: Int { viewModel.points.map(\.count).max() ?? 0 }
+    private var avg: Double { viewModel.points.isEmpty ? 0 : Double(total) / Double(viewModel.points.count) }
 
     var body: some View {
         NavigationStack {
@@ -28,8 +28,8 @@ struct ChartsView: View {
     private var controlsCard: some View {
         Card {
             VStack(spacing: 12) {
-                SegmentedControl(items: ChartMetric.allCases, selection: $viewModel.metric) { $0.title }
-                SegmentedControl(items: ChartRange.allCases, selection: $viewModel.range) { $0.title }
+                SegmentedControl(items: ChartMetric.allCases, selection: $viewModel.metric) { $0.rawValue }
+                SegmentedControl(items: ChartRange.allCases, selection: $viewModel.range) { $0.rawValue }
             }
         }
     }
@@ -37,7 +37,7 @@ struct ChartsView: View {
     private var chartCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
-                SectionHeader(title: viewModel.metric.title, icon: "chart.xyaxis.line")
+                SectionHeader(title: viewModel.metric.rawValue, icon: "chart.xyaxis.line")
                 if viewModel.points.isEmpty {
                     EmptyHint(text: "暂无数据", icon: "chart.xyaxis.line")
                         .frame(height: 200)
@@ -46,7 +46,7 @@ struct ChartsView: View {
                         ForEach(viewModel.points, id: \.date) { p in
                             AreaMark(
                                 x: .value("日期", p.date),
-                                y: .value(viewModel.metric.title, p.count)
+                                y: .value(viewModel.metric.rawValue, p.count)
                             )
                             .interpolationMethod(.catmullRom)
                             .foregroundStyle(
@@ -57,7 +57,7 @@ struct ChartsView: View {
                             )
                             LineMark(
                                 x: .value("日期", p.date),
-                                y: .value(viewModel.metric.title, p.count)
+                                y: .value(viewModel.metric.rawValue, p.count)
                             )
                             .interpolationMethod(.catmullRom)
                             .foregroundStyle(AppGradient.primary)
@@ -70,7 +70,9 @@ struct ChartsView: View {
                             AxisGridLine().foregroundStyle(Color(.separator).opacity(0.4))
                             AxisValueLabel {
                                 if let date = value.as(Date.self) {
-                                    date.formatted(viewModel.range.isMonthly ? .dateTime.month() : .dateTime.month().day())
+                                    Text(date.formatted(viewModel.range.isMonthly ? .dateTime.month() : .dateTime.month().day()))
+                                } else {
+                                    EmptyView()
                                 }
                             }
                         }
@@ -91,8 +93,8 @@ struct ChartsView: View {
                 SectionHeader(title: "数据概览", icon: "sum")
                 HStack(spacing: 12) {
                     StatPill(label: "平均", value: avg.formattedNumberString(), unit: viewModel.metric == .steps ? "步" : "千卡")
-                    StatPill(label: "总计", value: total.formattedNumberString(), unit: viewModel.metric == .steps ? "步" : "千卡")
-                    StatPill(label: "最高", value: maxValue.formattedNumberString(), unit: viewModel.metric == .steps ? "步" : "千卡")
+                    StatPill(label: "总计", value: total.formatted(), unit: viewModel.metric == .steps ? "步" : "千卡")
+                    StatPill(label: "最高", value: maxValue.formatted(), unit: viewModel.metric == .steps ? "步" : "千卡")
                 }
             }
         }
