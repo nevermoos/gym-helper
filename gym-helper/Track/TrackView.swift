@@ -2,17 +2,41 @@ import SwiftUI
 import AVFoundation
 import UIKit
 
+/// 摄像头预览承载视图：将 CameraManager 的 previewLayer 嵌入 SwiftUI。
+struct CameraPreviewRepresentable: UIViewRepresentable {
+    let previewLayer: AVCaptureVideoPreviewLayer
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .black
+        previewLayer.videoGravity = .resizeAspectFill
+        previewLayer.frame = view.bounds
+        view.layer.addSublayer(previewLayer)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        previewLayer.frame = uiView.bounds
+    }
+}
+
+extension ExerciseCounter.Stage {
+    /// 阶段中文标签。
+    var label: String {
+        switch self {
+        case .prepare: return "准备"
+        case .up: return "上"
+        case .down: return "下"
+        }
+    }
+}
+
 struct TrackView: View {
     @StateObject private var viewModel = TrackViewModel()
 
-    /// 相机是否已授权（用于占位引导）。
+    /// 相机是否已授权（仅当被明确拒绝时引导去设置）。
     private var cameraAuthorized: Bool {
-        switch viewModel.cameraManager.authorizationStatus {
-        case .authorized, .notDetermined:
-            return true
-        default:
-            return false
-        }
+        !viewModel.cameraManager.authorizationDenied
     }
 
     var body: some View {
@@ -37,14 +61,15 @@ struct TrackView: View {
             AppGradient.soft.ignoresSafeArea()
 
             if viewModel.isRunning {
-                CameraPreviewRepresentable(session: viewModel.cameraManager.session)
+                CameraPreviewRepresentable(previewLayer: viewModel.cameraManager.previewLayer)
                     .ignoresSafeArea()
-                GeometryReader { geo in
+                GeometryReader { _ in
                     if let joints = viewModel.joints {
-                        PoseOverlay(joints: joints,
-                                    angle: viewModel.displayAngle,
-                                    size: geo.size,
-                                    isLeg: viewModel.selectedExercise.isLegExercise)
+                        SkeletonOverlayView(joints: joints, previewLayer: viewModel.cameraManager.previewLayer)
+                        AngleOverlayView(joints: joints,
+                                         config: viewModel.selectedExercise,
+                                         angle: viewModel.displayAngle,
+                                         previewLayer: viewModel.cameraManager.previewLayer)
                     }
                 }
             }
@@ -155,7 +180,7 @@ struct TrackView: View {
         } label: {
             ZStack {
                 Circle()
-                    .fill(viewModel.isRunning ? Color.white : AnyShapeStyle(AppGradient.primary))
+                    .fill(viewModel.isRunning ? AnyShapeStyle(Color.white) : AnyShapeStyle(AppGradient.primary))
                     .frame(width: 78, height: 78)
                     .shadow(color: viewModel.isRunning ? .clear : Theme.primary.opacity(0.4),
                             radius: 12, y: 5)
