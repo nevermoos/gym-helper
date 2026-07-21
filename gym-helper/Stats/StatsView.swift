@@ -1,125 +1,149 @@
 import SwiftUI
 
 struct StatsView: View {
-    @State private var segment: StatsSegment = .today
-    @State private var progress: [ExerciseProgress] = []
-    @State private var workoutDays: (done: Int, goal: Int) = (0, 0)
-    @State private var recentSessions: [WorkoutSession] = []
-
-    enum StatsSegment: String, CaseIterable, Identifiable {
-        case today = "今日"
-        case week = "本周"
-        case month = "本月"
-        var id: String { rawValue }
-    }
+    @StateObject private var viewModel = StatsViewModel()
+    @State private var period: String = "今日"
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    Picker("范围", selection: $segment) {
-                        ForEach(StatsSegment.allCases) { s in
-                            Text(s.rawValue).tag(s)
-                        }
+                    Card {
+                        SegmentedControl(items: ["今日", "本周"], selection: $period) { $0 }
                     }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-
-                    if segment != .today {
-                        weekGoalCard
+                    if period == "今日" {
+                        todaySection
+                    } else {
+                        weekSection
                     }
+                }
+                .padding(16)
+            }
+            .navigationTitle("统计")
+            .navigationBarTitleDisplayMode(.large)
+            .background(Theme.background.ignoresSafeArea())
+            .task { await viewModel.load() }
+        }
+    }
 
-                    LazyVStack(spacing: 12) {
-                        ForEach(progress) { p in
+    private var todaySection: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "今日进度", icon: "target")
+                if viewModel.todayProgress.isEmpty {
+                    EmptyHint(text: "今天还没有训练记录", icon: "target")
+                } else {
+                    ForEach(viewModel.todayProgress) { p in
+                        ProgressRow(progress: p)
+                    }
+                }
+            }
+        }
+    }
+
+    private var weekSection: some View {
+        VStack(spacing: 16) {
+            weekGoalCard
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionHeader(title: "本周各动作", icon: "list.bullet")
+                    if viewModel.todayProgress.isEmpty {
+                        EmptyHint(text: "本周还没有训练记录", icon: "list.bullet")
+                    } else {
+                        ForEach(viewModel.todayProgress) { p in
                             ProgressRow(progress: p)
                         }
                     }
-                    .padding(.horizontal)
-
-                    recentSessionsSection
                 }
-                .padding(.vertical)
             }
-            .navigationTitle("统计")
-            .background(Theme.background.ignoresSafeArea())
-            .onAppear { reload() }
-            .onChange(of: segment) { _ in reload() }
+            recentCard
         }
     }
 
     private var weekGoalCard: some View {
-        let ratio = workoutDays.goal > 0 ? min(1, Double(workoutDays.done) / Double(workoutDays.goal)) : 0
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("训练天数")
+        Card {
+            HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("本周总次数").font(.footnote).foregroundStyle(.secondary)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text("\(viewModel.weeklyTotal)").font(.system(size: 30, weight: .bold)).foregroundStyle(Theme.primary)
+                        Text("/ \(viewModel.weeklyGoal)").font(.subhead).foregroundStyle(.secondary)
+                    }
+                    Text("目标完成度 \(Int(min(viewModel.weekRate, 1) * 100))%")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 Spacer()
-                Text("\(workoutDays.done)/\(workoutDays.goal) 天").font(.caption)
+                ActivityRing(progress: min(viewModel.weekRate, 1),
+                             gradient: AppGradient.primary,
+                             center: "\(Int(min(viewModel.weekRate, 1) * 100))",
+                             sub: "%")
+                    .frame(width: 88, height: 88)
             }
-            ProgressView(value: ratio).tint(Theme.primary)
         }
-        .padding()
-        .background(Theme.secondaryBackground, in: RoundedRectangle(cornerRadius: Theme.cornerRadius))
-        .padding(.horizontal)
     }
 
-    private var recentSessionsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("最近训练").font(.titleMedium).foregroundStyle(Theme.textPrimary)
-            if recentSessions.isEmpty {
-                Text("暂无记录，去「训练」页开始并保存吧～")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding()
-                    .background(Theme.secondaryBackground, in: RoundedRectangle(cornerRadius: Theme.cornerRadius))
-            } else {
-                ForEach(recentSessions) { session in
-                    HStack(spacing: 12) {
-                        Image(systemName: "figure.walk")
-                            .foregroundStyle(Theme.primary)
-                            .frame(width: 28)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(session.exerciseName).font(.headline)
-                            Text(session.start.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text("\(session.reps) 次")
-                                .font(.headline).foregroundStyle(Theme.primary)
-                            Text(session.durationText)
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
+    private var recentCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "近期记录", icon: "clock")
+                if viewModel.recentSessions.isEmpty {
+                    EmptyHint(text: "暂无记录", icon: "clock")
+                } else {
+                    ForEach(viewModel.recentSessions) { s in
+                        SessionRow(model: s)
                     }
-                    .padding()
-                    .background(Theme.secondaryBackground, in: RoundedRectangle(cornerRadius: Theme.cornerRadius))
                 }
             }
         }
-        .padding(.horizontal)
-    }
-
-    private func reload() {
-        switch segment {
-        case .today: progress = StatsAggregator.todayProgress()
-        case .week: progress = StatsAggregator.weekProgress()
-        case .month: progress = StatsAggregator.monthProgress()
-        }
-        workoutDays = StatsAggregator.weeklyWorkoutDays()
-        recentSessions = SessionStore.shared.recent
     }
 }
 
+/// 进度行（动作 + 当前/目标 + 进度条）。
 struct ProgressRow: View {
     let progress: ExerciseProgress
 
     var body: some View {
-        HStack(spacing: 10) {
-            Text(ExerciseLibrary.shared.exercise(withId: progress.exerciseId)?.localizedName ?? progress.exerciseId)
-                .frame(width: 80, alignment: .leading)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                if let ex = ExerciseLibrary.shared.exercise(withId: progress.exerciseId) {
+                    Image(systemName: ex.iconName)
+                        .font(.subhead).foregroundStyle(Theme.primary)
+                        .frame(width: 20)
+                }
+                Text(ExerciseLibrary.shared.localizedName(for: progress.exerciseId))
+                    .font(.subhead).foregroundStyle(Theme.textPrimary)
+                Spacer()
+                Text("\(progress.current)/\(progress.goal)")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             ProgressView(value: progress.ratio).tint(Theme.primary)
-            Text("\(progress.current)").font(.caption).foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .trailing)
+        }
+    }
+}
+
+/// 近期记录行。
+struct SessionRow: View {
+    let model: SessionModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Theme.primary.opacity(0.14)
+                    .frame(width: 38, height: 38)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                Image(systemName: ExerciseLibrary.shared.exercise(withId: model.exerciseId)?.iconName ?? "figure.walk")
+                    .foregroundStyle(Theme.primary)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(ExerciseLibrary.shared.exercise(withId: model.exerciseId)?.localizedName ?? "动作")
+                    .font(.subhead).foregroundStyle(Theme.textPrimary)
+                Text(model.date, style: .date).font(.footnote).foregroundStyle(.secondary)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("\(model.count) 次").font(.subhead).foregroundStyle(Theme.textPrimary)
+                Text("\(Int(model.calories)) 千卡").font(.footnote).foregroundStyle(.secondary)
+            }
         }
     }
 }
