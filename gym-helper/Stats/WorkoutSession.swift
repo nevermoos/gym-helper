@@ -1,6 +1,6 @@
 import Foundation
 
-/// 一次训练会话的完整记录（对应参考工程 `workout_tracker` 的“记录动作”）。
+/// 一次训练会话的完整记录（对应“记录动作”数据模型）。
 /// 除总次数外，还保存每次动作完成的时间戳（相对会话开始的秒数），
 /// 可用于绘制训练节奏曲线、统计等。
 struct WorkoutSession: Codable, Identifiable, Equatable {

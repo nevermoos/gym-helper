@@ -6,7 +6,7 @@ struct PoseJoint {
     let confidence: Float
 }
 
-/// COCO 17 关键点 → Vision 关节名（与 Good-GYM 关键点索引顺序完全一致）。
+/// COCO 17 关键点 → Vision 关节名（索引顺序保持一致）。
 let cocoJointNames: [VNHumanBodyPoseObservation.JointName] = [
     .nose, .leftEye, .rightEye, .leftEar, .rightEar,
     .leftShoulder, .rightShoulder, .leftElbow, .rightElbow, .leftWrist, .rightWrist,
@@ -14,7 +14,7 @@ let cocoJointNames: [VNHumanBodyPoseObservation.JointName] = [
 ]
 
 /// 设备端姿态检测器（Vision，Neural Engine 加速，无需打包模型）。
-/// 是参考工程 RTMPose（onnxruntime）在 iOS 上的原生等价方案。
+/// 是 RTMPose（onnxruntime）在 iOS 上的原生等价方案。
 struct PoseDetector {
     static let shared = PoseDetector()
     private let request = VNDetectHumanBodyPoseRequest()

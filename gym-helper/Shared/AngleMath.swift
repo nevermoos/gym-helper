@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// 三点夹角计算（移植自 Good-GYM `calculate_angle`）。
+/// 三点夹角计算。
 /// 坐标使用归一化图像坐标（y 轴向下），夹角大小与坐标系手性无关。
 enum AngleMath {
     static func calculateAngle(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint) -> Double? {

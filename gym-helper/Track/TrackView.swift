@@ -2,20 +2,32 @@ import SwiftUI
 import AVFoundation
 import UIKit
 
+/// 承载相机预览层的容器视图：在 `layoutSubviews` 中同步 `previewLayer.frame`，
+/// 无论 SwiftUI 何时布局都能保证预览层尺寸正确，彻底规避零尺寸黑屏。
+final class PreviewContainerView: UIView {
+    var cameraLayer: CALayer?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        cameraLayer?.frame = bounds
+    }
+}
+
 /// 摄像头预览承载视图：将 CameraManager 的 previewLayer 嵌入 SwiftUI。
 struct CameraPreviewRepresentable: UIViewRepresentable {
     let previewLayer: AVCaptureVideoPreviewLayer
 
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
+    func makeUIView(context: Context) -> PreviewContainerView {
+        let view = PreviewContainerView()
         view.backgroundColor = .black
         previewLayer.videoGravity = .resizeAspectFill
-        previewLayer.frame = view.bounds
+        view.cameraLayer = previewLayer
         view.layer.addSublayer(previewLayer)
+        previewLayer.frame = view.bounds
         return view
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {
+    func updateUIView(_ uiView: PreviewContainerView, context: Context) {
         previewLayer.frame = uiView.bounds
     }
 }
@@ -34,19 +46,20 @@ extension ExerciseCounter.Stage {
 struct TrackView: View {
     @StateObject private var viewModel = TrackViewModel()
 
-    /// 相机是否已授权（仅当被明确拒绝时引导去设置）。
-    private var cameraAuthorized: Bool {
-        !viewModel.cameraManager.authorizationDenied
-    }
-
     var body: some View {
         Group {
-            if cameraAuthorized {
-                trainingUI
-            } else {
+            if viewModel.cameraManager.authorizationDenied {
                 permissionView
+            } else if viewModel.cameraManager.cameraUnavailable {
+                unavailableView
+            } else {
+                trainingUI
             }
         }
+        .onAppear {
+            viewModel.activateCamera()
+        }
+        .onDisappear { viewModel.deactivateCamera() }
         .alert("提示", isPresented: $viewModel.showSaveAlert) {
             Button("好的", role: .cancel) {}
         } message: {
@@ -60,23 +73,33 @@ struct TrackView: View {
         ZStack {
             AppGradient.soft.ignoresSafeArea()
 
-            if viewModel.isRunning {
+            // 相机常开：进入训练页即显示实时画面，便于立即看到人体姿态。
+            if viewModel.cameraManager.isRunning {
                 CameraPreviewRepresentable(previewLayer: viewModel.cameraManager.previewLayer)
                     .ignoresSafeArea()
+
+                // 叠加层与预览层使用同一坐标系（全屏，含安全区外），
+                // 否则骨架会整体偏移，视觉上「检测不准」。
                 GeometryReader { _ in
                     if let joints = viewModel.joints {
-                        SkeletonOverlayView(joints: joints, previewLayer: viewModel.cameraManager.previewLayer)
+                        SkeletonOverlayView(joints: joints,
+                                            previewLayer: viewModel.cameraManager.previewLayer,
+                                            highlighted: highlightedKeypoints)
                         AngleOverlayView(joints: joints,
                                          config: viewModel.selectedExercise,
                                          angle: viewModel.displayAngle,
                                          previewLayer: viewModel.cameraManager.previewLayer)
                     }
                 }
+                .ignoresSafeArea()
+            } else {
+                // 相机尚未就绪：明确提示，并提供手动触发权限/重试的入口。
+                cameraStartingView
             }
 
             VStack(spacing: 0) {
                 topBar
-                if viewModel.isRunning && viewModel.joints == nil {
+                if viewModel.cameraManager.isRunning && viewModel.joints == nil {
                     recognizingPill
                 }
                 Spacer()
@@ -86,6 +109,62 @@ struct TrackView: View {
             }
             .padding(.top, 8)
         }
+    }
+
+    /// 相机启动中 / 等待授权时的提示视图。
+    private var cameraStartingView: some View {
+        VStack(spacing: 16) {
+            ProgressView().tint(Theme.primary)
+            Text("正在开启相机，需要您的授权…")
+                .font(.subhead)
+                .foregroundStyle(Theme.textSecondary)
+            Button {
+                viewModel.activateCamera()
+            } label: {
+                Text("重新开启相机")
+                    .font(.subhead)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .background(AppGradient.primary, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.top, 60)
+    }
+
+    /// 无可用摄像头（例如模拟器）时的提示视图。
+    private var unavailableView: some View {
+        ZStack {
+            AppGradient.soft.ignoresSafeArea()
+            VStack(spacing: 16) {
+                Image(systemName: "video.slash.fill")
+                    .font(.system(size: 46))
+                    .foregroundStyle(Theme.primary)
+                Text("未检测到可用摄像头")
+                    .font(.titleMedium)
+                    .foregroundStyle(Theme.textPrimary)
+                Text("摄像头与动作识别需要真机支持，请使用 iPhone 等真机运行本应用。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                PrimaryButton(title: "重试", icon: "arrow.clockwise") {
+                    viewModel.retryCamera()
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 320)
+            .background(Theme.secondaryBackground,
+                        in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            .padding()
+        }
+    }
+
+    /// 当前动作参与角度计算的关键点（用于骨骼叠加高亮）。
+    private var highlightedKeypoints: [Int] {
+        let kp = viewModel.selectedExercise.keypoints
+        return kp.left + kp.right
     }
 
     // MARK: - 顶部：动作选择 chip 条
@@ -203,7 +282,7 @@ struct TrackView: View {
                     .foregroundStyle(Theme.primary)
                 Text("需要相机权限")
                     .font(.titleMedium).foregroundStyle(Theme.textPrimary)
-                Text("开启相机后，使用前置或后置摄像头实时识别你的动作并自动计数。")
+                Text("相机权限当前未开启。请前往系统设置允许「gym-helper」使用相机，然后返回本页面重试。")
                     .font(.footnote).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 PrimaryButton(title: "前往设置开启相机", icon: "gearshape.fill") {
@@ -211,6 +290,14 @@ struct TrackView: View {
                         UIApplication.shared.open(url)
                     }
                 }
+                Button {
+                    viewModel.retryCamera()
+                } label: {
+                    Text("我已开启，重新检测")
+                        .font(.subhead)
+                        .foregroundStyle(Theme.primary)
+                }
+                .buttonStyle(.plain)
             }
             .padding(24)
             .frame(maxWidth: 320)

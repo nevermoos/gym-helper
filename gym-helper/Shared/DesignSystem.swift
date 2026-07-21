@@ -154,7 +154,6 @@ struct SecondaryButton: View {
 /// 圆形图标按钮（控制坞工具）。
 struct IconButton: View {
     let systemImage: String
-    var filled: Bool = false
     var active: Bool = false
     let action: () -> Void
 

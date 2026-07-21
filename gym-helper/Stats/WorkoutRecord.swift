@@ -1,6 +1,6 @@
 import Foundation
 
-/// 单日训练记录：运动 id → 次数（沿用 Good-GYM 的「当日累加」语义）。
+/// 单日训练记录：运动 id → 次数（「当日累加」语义）。
 struct DailyWorkoutRecord: Codable, Equatable {
     var exercises: [String: Int]
 }

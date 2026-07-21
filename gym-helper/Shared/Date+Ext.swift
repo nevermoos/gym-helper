@@ -1,6 +1,6 @@
 import Foundation
 
-/// 日期区间辅助（移植自 AthletlQ，统一以周一为一周起点）。
+/// 日期区间辅助（统一以周一为一周起点）。
 extension Date {
     static var startOfDay: Date {
         Calendar.current.startOfDay(for: Date())
