@@ -10,15 +10,15 @@
 
 **训练页** —— 摄像头画面叠加人体骨架与关节角度，按动作阈值实时自动计数：
 
-![训练页-自动计数](images/1.PNG)
+<img src="images/1.PNG" alt="训练页-自动计数" width="280">
 
 **今日仪表盘** —— 活动三环、步数、最新心率与今日训练概览：
 
-![今日仪表盘](images/2.PNG)
+<img src="images/2.PNG" alt="今日仪表盘" width="280">
 
 **趋势图** —— 用 Swift Charts 看步数 / 活动能量在 周 / 月 / 年 范围内的变化：
 
-![趋势图](images/3.PNG)
+<img src="images/3.PNG" alt="趋势图" width="280">
 
 ## 这个 App 能帮你做什么
 
